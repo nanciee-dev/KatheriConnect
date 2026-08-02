@@ -1,0 +1,178 @@
+version: '3.8'
+
+services:
+
+  mysql:
+    image: mysql:8.0
+    container_name: kaithari-mysql
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3307:3306"
+    volumes:
+      - kaithari-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 40s
+    networks:
+      - kaithari-network
+
+  eureka-server:
+    build: ./eureka-server
+    container_name: kaithari-eureka
+    ports:
+      - "8761:8761"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8761/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - kaithari-network
+
+  user-service:
+    build: ./user-service
+    container_name: kaithari-user-service
+    ports:
+      - "8081:8081"
+    environment:
+      DB_USERNAME: root
+      DB_PASSWORD: root
+      JWT_SECRET: kaithariConnectSuperSecretKeyForJwtSigning256Bit
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    depends_on:
+      mysql:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - kaithari-network
+
+  product-service:
+    build: ./product-service
+    container_name: kaithari-product-service
+    ports:
+      - "8082:8082"
+    environment:
+      DB_USERNAME: root
+      DB_PASSWORD: root
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8082/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    depends_on:
+      mysql:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - kaithari-network
+
+  order-service:
+    build: ./order-service
+    container_name: kaithari-order-service
+    ports:
+      - "8083:8083"
+    environment:
+      DB_USERNAME: root
+      DB_PASSWORD: root
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8083/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    depends_on:
+      mysql:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+      product-service:
+        condition: service_healthy
+    networks:
+      - kaithari-network
+
+  payment-service:
+    build: ./payment-service
+    container_name: kaithari-payment-service
+    ports:
+      - "8084:8084"
+    environment:
+      DB_USERNAME: root
+      DB_PASSWORD: root
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8084/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    depends_on:
+      mysql:
+        condition: service_healthy
+      eureka-server:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+    networks:
+      - kaithari-network
+
+  api-gateway:
+    build: ./api-gateway
+    container_name: kaithari-api-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      JWT_SECRET: kaithariConnectSuperSecretKeyForJwtSigning256Bit
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    depends_on:
+      user-service:
+        condition: service_healthy
+      product-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+      payment-service:
+        condition: service_healthy
+    networks:
+      - kaithari-network
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # The BROWSER calls this URL, not another container - so it must be
+        # the host-mapped address (localhost:8080), never the internal Docker
+        # network name (api-gateway:8080), which the browser can't resolve.
+        VITE_API_BASE_URL: http://localhost:8080
+    container_name: kaithari-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    networks:
+      - kaithari-network
+
+networks:
+  kaithari-network:
+    driver: bridge
+
+volumes:
+  kaithari-mysql-data:
